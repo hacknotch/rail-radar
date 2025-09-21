@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Railway Decision-Support System - Simple Track View</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f0f2f5;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+        }
+
+        .map-container {
+            flex: 1;
+            position: relative;
+        }
+
+        #map {
+            height: 100%;
+            width: 100%;
+        }
+
+        .control-panel {
+            width: 300px;
+            background: white;
+            padding: 20px;
+            overflow-y: auto;
+            box-shadow: -2px 0 10px rgba(0, 0, 0, 0.1);
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 2px solid #e0e0e0;
+        }
+
+        .header h1 {
+            color: #2c3e50;
+            font-size: 20px;
+            margin-bottom: 5px;
+        }
+
+        .status {
+            background: #e8f5e8;
+            padding: 10px;
+            border-radius: 5px;
+            margin-bottom: 15px;
+            text-align: center;
+            color: #27ae60;
+            font-weight: 600;
+        }
+
+        .section {
+            margin-bottom: 20px;
+        }
+
+        .section-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: #2c3e50;
+            margin-bottom: 10px;
+        }
+
+        .train-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            margin-bottom: 5px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            border-left: 3px solid #3498db;
+        }
+
+        .train-item.express {
+            border-left-color: #e74c3c;
+        }
+
+        .train-item.passenger {
+            border-left-color: #f39c12;
+        }
+
+        .train-info {
+            flex: 1;
+        }
+
+        .train-number {
+            font-weight: 600;
+            color: #2c3e50;
+            font-size: 12px;
+        }
+
+        .train-name {
+            color: #7f8c8d;
+            font-size: 10px;
+        }
+
+        .train-speed {
+            font-weight: 600;
+            color: #27ae60;
+            font-size: 11px;
+        }
+
+        .map-legend {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+            z-index: 1000;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 5px;
+            font-size: 12px;
+        }
+
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+
+        .loading {
+            text-align: center;
+            color: #7f8c8d;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="map-container">
+            <div id="map"></div>
+            
+            <!-- Map Legend -->
+            <div class="map-legend">
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #e74c3c;"></div>
+                    <span>Express Trains</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #f39c12;"></div>
+                    <span>Passenger Trains</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #ff6b6b;"></div>
+                    <span>Stations</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #e74c3c; width: 15px; height: 3px; border-radius: 1px;"></div>
+                    <span>Railway Track</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="control-panel">
+            <div class="header">
+                <h1>🚂 Rail Radar</h1>
+                <p>Bengaluru ↔ Mysuru</p>
+            </div>
+
+            <div class="status">
+                <span id="status-text">Loading...</span>
+            </div>
+
+            <div class="section">
+                <div class="section-title">Live Trains</div>
+                <div id="train-list">
+                    <div class="loading">Loading trains...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        // Global variables
+        let map;
+        let trainMarkers = new Map();
+        let trackPolyline;
+        let stationMarkers = [];
+
+        // Initialize map
+        function initMap() {
+            console.log('🗺️ Initializing map...');
+            map = L.map('map').setView([12.8, 77.4], 11);
+
+            // Add OpenStreetMap base layer
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }).addTo(map);
+
+            console.log('✅ Map initialized');
+            
+            // Draw the railway track immediately
+            drawRailwayTrack();
+        }
+
+        // Draw the railway track with precise coordinates
+        function drawRailwayTrack() {
+            console.log('🚂 Drawing railway track...');
+            
+            // Precise railway track coordinates from Bangalore to Mysuru
+            const trackCoordinates = [
+                [12.9784, 77.5726], // Bangalore City Jn
+                [12.9700, 77.5600], // Kengeri
+                [12.9500, 77.5400], // Nayandahalli
+                [12.9300, 77.5200], // Ramanagaram
+                [12.9100, 77.5000], // Channapatna
+                [12.8900, 77.4800], // Maddur
+                [12.8700, 77.4600], // Mandya
+                [12.8500, 77.4400], // Bidadi
+                [12.8300, 77.4200], // Yeliyur
+                [12.8100, 77.4000], // Bidadi Road
+                [12.7900, 77.3800], // Pandavapura
+                [12.7700, 77.3600], // Srirangapatna
+                [12.7500, 77.3400], // Naganahalli
+                [12.7300, 77.3200], // Kundanahalli
+                [12.7100, 77.3000], // Hinkal
+                [12.6900, 77.2800]  // Mysuru Jn
+            ];
+
+            // Draw the main railway track
+            trackPolyline = L.polyline(trackCoordinates, {
+                color: '#e74c3c',
+                weight: 6,
+                opacity: 1.0,
+                dashArray: '15, 10'
+            }).addTo(map);
+
+            // Add station markers
+            const stations = [
+                { lat: 12.9784, lng: 77.5726, name: 'Bangalore City Jn', code: 'SBC' },
+                { lat: 12.9700, lng: 77.5600, name: 'Kengeri', code: 'KGI' },
+                { lat: 12.9500, lng: 77.5400, name: 'Nayandahalli', code: 'NYH' },
+                { lat: 12.9300, lng: 77.5200, name: 'Ramanagaram', code: 'RMGM' },
+                { lat: 12.9100, lng: 77.5000, name: 'Channapatna', code: 'CPT' },
+                { lat: 12.8900, lng: 77.4800, name: 'Maddur', code: 'MAD' },
+                { lat: 12.8700, lng: 77.4600, name: 'Mandya', code: 'MYA' },
+                { lat: 12.8500, lng: 77.4400, name: 'Bidadi', code: 'BID' },
+                { lat: 12.8300, lng: 77.4200, name: 'Yeliyur', code: 'Y' },
+                { lat: 12.8100, lng: 77.4000, name: 'Bidadi Road', code: 'BDRL' },
+                { lat: 12.7900, lng: 77.3800, name: 'Pandavapura', code: 'PANP' },
+                { lat: 12.7700, lng: 77.3600, name: 'Srirangapatna', code: 'S' },
+                { lat: 12.7500, lng: 77.3400, name: 'Naganahalli', code: 'NHY' },
+                { lat: 12.7300, lng: 77.3200, name: 'Kundanahalli', code: 'KNDV' },
+                { lat: 12.7100, lng: 77.3000, name: 'Hinkal', code: 'HNK' },
+                { lat: 12.6900, lng: 77.2800, name: 'Mysuru Jn', code: 'MYS' }
+            ];
+
+            stations.forEach(station => {
+                const marker = L.circleMarker([station.lat, station.lng], {
+                    radius: 6,
+                    fillColor: '#ff6b6b',
+                    color: '#d63031',
+                    weight: 2,
+                    opacity: 1,
+                    fillOpacity: 0.8
+                }).addTo(map).bindPopup(`<b>${station.name}</b><br>Code: ${station.code}`);
+                
+                stationMarkers.push(marker);
+            });
+
+            console.log('✅ Railway track and stations drawn');
+        }
+
+        // Fetch train data
+        async function fetchData() {
+            try {
+                console.log('🚂 Fetching train data...');
+                const response = await fetch('http://localhost:5000/api/trains/precise');
+                const trains = await response.json();
+                
+                console.log('✅ Fetched trains:', trains.length);
+                updateTrainMarkers(trains);
+                updateTrainList(trains);
+                updateStatus(`Live tracking ${trains.length} trains`);
+            } catch (error) {
+                console.error('❌ Error fetching train data:', error);
+                updateStatus('Error loading train data');
+                // Show some demo trains
+                showDemoTrains();
+            }
+        }
+
+        // Show demo trains for immediate visibility
+        function showDemoTrains() {
+            console.log('🔄 Showing demo trains...');
+            
+            const demoTrains = [
+                { id: 'T001', train_no: '12079', name: 'Shatabdi Express', type: 'express', latitude: 12.85, longitude: 77.45, speed: 75, currentStation: 'BID', nextStation: 'Y' },
+                { id: 'T002', train_no: '12080', name: 'Chamundi Express', type: 'express', latitude: 12.75, longitude: 77.35, speed: 70, currentStation: 'S', nextStation: 'NHY' },
+                { id: 'T003', train_no: '16215', name: 'Mysore Passenger', type: 'passenger', latitude: 12.90, longitude: 77.50, speed: 45, currentStation: 'CPT', nextStation: 'MAD' },
+                { id: 'T004', train_no: '16216', name: 'Bangalore Passenger', type: 'passenger', latitude: 12.80, longitude: 77.40, speed: 40, currentStation: 'PANP', nextStation: 'S' },
+                { id: 'T005', train_no: '16591', name: 'Gol Gumbaz Express', type: 'express', latitude: 12.95, longitude: 77.55, speed: 65, currentStation: 'RMGM', nextStation: 'CPT' }
+            ];
+            
+            updateTrainMarkers(demoTrains);
+            updateTrainList(demoTrains);
+            updateStatus(`Demo mode - ${demoTrains.length} trains`);
+        }
+
+        // Update train markers on map
+        function updateTrainMarkers(trains) {
+            // Clear existing train markers
+            trainMarkers.forEach(marker => map.removeLayer(marker));
+            trainMarkers.clear();
+
+            // Add new train markers
+            trains.forEach(train => {
+                const isExpress = train.type === 'express';
+                const markerColor = isExpress ? '#e74c3c' : '#f39c12';
+                
+                const marker = L.circleMarker([train.latitude, train.longitude], {
+                    radius: 8,
+                    fillColor: markerColor,
+                    color: '#fff',
+                    weight: 2,
+                    opacity: 1,
+                    fillOpacity: 0.8
+                }).addTo(map);
+
+                // Add popup
+                const popupContent = `
+                    <div style="font-family: Arial, sans-serif; font-size: 12px;">
+                        <h3 style="margin: 0 0 5px 0; color: #2c3e50;">${train.name}</h3>
+                        <p style="margin: 2px 0;"><strong>Train No:</strong> ${train.train_no}</p>
+                        <p style="margin: 2px 0;"><strong>Type:</strong> ${train.type.toUpperCase()}</p>
+                        <p style="margin: 2px 0;"><strong>Speed:</strong> ${train.speed} km/h</p>
+                        <p style="margin: 2px 0;"><strong>Route:</strong> ${train.currentStation} → ${train.nextStation}</p>
+                    </div>
+                `;
+                
+                marker.bindPopup(popupContent);
+                trainMarkers.set(train.id, marker);
+            });
+
+            console.log(`📍 Updated ${trains.length} train markers`);
+        }
+
+        // Update train list
+        function updateTrainList(trains) {
+            const trainList = document.getElementById('train-list');
+            
+            if (trains.length === 0) {
+                trainList.innerHTML = '<div class="loading">No trains found</div>';
+                return;
+            }
+
+            const trainItems = trains.map(train => `
+                <div class="train-item ${train.type}">
+                    <div class="train-info">
+                        <div class="train-number">${train.train_no} - ${train.name}</div>
+                        <div class="train-name">${train.currentStation} → ${train.nextStation}</div>
+                    </div>
+                    <div class="train-speed">${train.speed} km/h</div>
+                </div>
+            `).join('');
+
+            trainList.innerHTML = trainItems;
+        }
+
+        // Update status
+        function updateStatus(message) {
+            document.getElementById('status-text').textContent = message;
+        }
+
+        // Initialize application
+        function init() {
+            console.log('🚀 Starting Smart Railway System...');
+            
+            initMap();
+            fetchData();
+            
+            // Auto refresh every 3 seconds
+            setInterval(fetchData, 3000);
+            
+            console.log('✅ System initialized');
+        }
+
+        // Start the application
+        init();
+    </script>
+</body>
+</html>
